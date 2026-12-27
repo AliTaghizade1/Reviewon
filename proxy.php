@@ -102,7 +102,14 @@ function proxied_url(string $value, string $baseUrl): string
         return $absolute;
     }
 
-    return proxy_endpoint() . '?url=' . rawurlencode($absolute);
+    $fragment = '';
+    $fragmentPosition = strpos($absolute, '#');
+    if ($fragmentPosition !== false) {
+        $fragment = '#' . encode_iri_part(substr($absolute, $fragmentPosition + 1));
+        $absolute = substr($absolute, 0, $fragmentPosition);
+    }
+
+    return proxy_endpoint() . '?url=' . rawurlencode($absolute) . $fragment;
 }
 
 function is_proxy_url(string $value): bool
@@ -373,7 +380,10 @@ $scriptInject = <<<JS
     function proxyUrl(value) {
         try {
             if (shouldSkipUrl(value)) return value;
-            return proxyEndpoint + '?url=' + encodeURIComponent(new URL(value, originalUrl).href);
+            const targetUrl = new URL(value, originalUrl);
+            const fragment = targetUrl.hash;
+            targetUrl.hash = '';
+            return proxyEndpoint + '?url=' + encodeURIComponent(targetUrl.href) + fragment;
         } catch (error) {
             return value;
         }
