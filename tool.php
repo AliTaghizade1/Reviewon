@@ -1,6 +1,7 @@
 <?php
 session_start();
 require 'config/db.php';
+require_once __DIR__ . '/includes/functions.php';
 
 if (!isset($_SESSION['user_id'])) {
     header("Location: index.php");
@@ -8,16 +9,21 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $siteId = $_GET['id'] ?? null;
+if (!is_string($siteId) || $siteId === '') {
+    http_response_code(404);
+    exit('Site not found.');
+}
+
+$currentUserId = $_SESSION['user_id'];
 
 // دریافت اطلاعات سایت
 $stmt = $pdo->prepare("SELECT * FROM sites WHERE id = ?");
 $stmt->execute([$siteId]);
-$currentUserId = $_SESSION['user_id'];
 $site = $stmt->fetch();
 
-
-if (!$site) {
-    die("Site not found.");
+if (!$site || !user_can_access_site($pdo, $siteId, (string)$currentUserId, (string)($_SESSION['email'] ?? ''))) {
+    http_response_code(404);
+    exit('Site not found.');
 }
 
 $isOwner = ($site['owner_id'] === $_SESSION['user_id']);

@@ -325,10 +325,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (response.success && response.data.length > 0) {
                     response.data.forEach(item => {
                         const li = document.createElement('li');
-                        li.innerHTML = `
-                            <span>${item.shared_with_email}</span>
-                            <button class="btn-remove-access" onclick="removeAccess('${siteId}', '${item.shared_with_email}', '${listElementId}')">Remove</button>
-                        `;
+                        const email = document.createElement('span');
+                        email.textContent = item.shared_with_email;
+
+                        const removeButton = document.createElement('button');
+                        removeButton.className = 'btn-remove-access';
+                        removeButton.type = 'button';
+                        removeButton.textContent = 'Remove';
+                        removeButton.addEventListener('click', () => {
+                            window.removeAccess(siteId, item.shared_with_email, listElementId);
+                        });
+
+                        li.append(email, removeButton);
                         listEl.appendChild(li);
                     });
                 } else {

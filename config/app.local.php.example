@@ -1,0 +1,5 @@
+<?php
+// Copy to config/app.local.php and update the URL when the public domain changes.
+return [
+    'base_url' => 'https://reviewon.freehosting.dev',
+];

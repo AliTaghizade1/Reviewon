@@ -1,1 +1,3 @@
 config/mail.local.php
+config/db.local.php
+config/app.local.php

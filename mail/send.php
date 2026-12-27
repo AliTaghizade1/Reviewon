@@ -8,17 +8,24 @@ require_once __DIR__ . '/send_smtp.php';
 
 function app_send_email(string $to, string $subject, string $html): array
 {
-    // فقط Resend. (SMTP کلاً نادیده گرفته می‌شود)
-
     $resend = resend_send_email($to, $subject, $html);
 
     if ($resend['success']) {
         return $resend;
     }
 
+    if (smtp_is_configured()) {
+        $smtp = smtp_send_email($to, $subject, $html);
+        if ($smtp['success']) {
+            return $smtp;
+        }
+
+        error_log('app_send_email: SMTP fallback failed: ' . ($smtp['message'] ?? 'unknown'));
+    }
+
     $message = resend_user_message($resend);
     if (!smtp_is_configured()) {
-        $message .= ' For Gmail/other addresses, copy config/mail.local.php.example to config/mail.local.php and set SMTP (Google App Password).';
+        $message .= ' Configure a verified sender and API key, or set SMTP credentials.';
     }
 
     return ['success' => false, 'message' => $message];

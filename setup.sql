@@ -2,6 +2,7 @@
 CREATE TABLE IF NOT EXISTS users (
     id CHAR(36) NOT NULL,
     email VARCHAR(255) NOT NULL,
+    name VARCHAR(255) DEFAULT NULL,
     password VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -45,9 +46,13 @@ CREATE TABLE IF NOT EXISTS comments (
     device_type VARCHAR(10) NOT NULL,
     content TEXT NOT NULL,
     is_resolved TINYINT(1) DEFAULT 0,
+    offset_x INT NOT NULL DEFAULT 0,
+    offset_y INT NOT NULL DEFAULT 0,
     author_id CHAR(36) NOT NULL,
+    parent_comment_id CHAR(36) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    KEY idx_comments_parent_comment_id (parent_comment_id),
     FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE,
     FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 );

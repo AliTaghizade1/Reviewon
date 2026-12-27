@@ -104,10 +104,18 @@ function normalizeUrl(url) {
                         if (response.success && response.data.length > 0) {
                             response.data.forEach(item => {
                                 const li = document.createElement('li');
-                                li.innerHTML = `
-                                    <span>${item.shared_with_email}</span>
-                                    <button class="btn-remove-access" onclick="removeToolAccess('${item.shared_with_email}')">Remove</button>
-                                `;
+                                const email = document.createElement('span');
+                                email.textContent = item.shared_with_email;
+
+                                const removeButton = document.createElement('button');
+                                removeButton.className = 'btn-remove-access';
+                                removeButton.type = 'button';
+                                removeButton.textContent = 'Remove';
+                                removeButton.addEventListener('click', () => {
+                                    window.removeToolAccess(item.shared_with_email);
+                                });
+
+                                li.append(email, removeButton);
                                 toolAccessList.appendChild(li);
                             });
                         } else {
@@ -169,18 +177,6 @@ function normalizeUrl(url) {
         });
 }
 
-
-    function renderReply(reply) {
-        return `
-            <div class="reply-item">
-                <div class="reply-header">
-                    <span class="author">${reply.author_name.split('@')[0]}</span>
-                    <span class="reply-time">${formatDate(reply.created_at)}</span>
-                </div>
-                <div class="reply-body">${reply.content}</div>
-            </div>
-        `;
-    }
 
     function formatDate(dateString) {
         const date = new Date(dateString);
@@ -252,56 +248,55 @@ function formatDate(dateString) {
     });
     
     // ✅ نمایش کامنت‌های حل نشده اول (در بالا)
-    unresolvedComments.forEach(comment => {
+    unresolvedComments.concat(resolvedComments).forEach(comment => {
         const item = document.createElement('div');
         item.className = `comment-item ${comment.is_resolved ? 'resolved' : ''}`;
         item.dataset.id = comment.id;
         
         const replyCount = comment.replies.length;
-        const replyBadge = replyCount > 0 ? `<span class="reply-badge">💬 ${replyCount}</span>` : '';
-        
-        let deviceIcon = '<img class="icon-device-btn" src="image/monitor.svg" alt="image">';
-        if (comment.device_type === 'mobile') deviceIcon = '<img class="icon-device-btn" src="image/monitor-2.svg" alt="image">';
-        if (comment.device_type === 'tablet') deviceIcon = '<img class="icon-device-btn" src="image/monitor-1.svg" alt="image">';
-        
-        item.innerHTML = `
-            <div class="comment-header">
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <span class="device-icon">${deviceIcon}</span>
-                    <span class="author">${comment.author_name.split('@')[0]}</span>
-                    ${replyBadge}
-                </div>
-                <input type="checkbox" class="resolve-check" ${comment.is_resolved ? 'checked' : ''}>
-            </div>
-            <div class="comment-body">${comment.content}</div>
-        `;
-        commentsList.appendChild(item);
-    });
-    
-    // ✅ سپس نمایش کامنت‌های حل شده (در پایین)
-    resolvedComments.forEach(comment => {
-        const item = document.createElement('div');
-        item.className = `comment-item ${comment.is_resolved ? 'resolved' : ''}`;
-        item.dataset.id = comment.id;
-        
-        const replyCount = comment.replies.length;
-        const replyBadge = replyCount > 0 ? `<span class="reply-badge">💬 ${replyCount}</span>` : '';
-        
-        let deviceIcon = '<img class="icon-device-btn" src="image/monitor.svg" alt="image">';
-        if (comment.device_type === 'mobile') deviceIcon = '<img class="icon-device-btn" src="image/monitor-2.svg" alt="image">';
-        if (comment.device_type === 'tablet') deviceIcon = '<img class="icon-device-btn" src="image/monitor-1.svg" alt="image">';
-        
-        item.innerHTML = `
-            <div class="comment-header">
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <span class="device-icon">${deviceIcon}</span>
-                    <span class="author">${comment.author_name.split('@')[0]}</span>
-                    ${replyBadge}
-                </div>
-                <input type="checkbox" class="resolve-check" ${comment.is_resolved ? 'checked' : ''}>
-            </div>
-            <div class="comment-body">${comment.content}</div>
-        `;
+
+        const header = document.createElement('div');
+        header.className = 'comment-header';
+
+        const details = document.createElement('div');
+        details.style.cssText = 'display: flex; gap: 8px; align-items: center;';
+
+        const deviceIcon = document.createElement('span');
+        deviceIcon.className = 'device-icon';
+        const deviceImage = document.createElement('img');
+        deviceImage.className = 'icon-device-btn';
+        deviceImage.alt = 'image';
+        deviceImage.src = comment.device_type === 'mobile'
+            ? 'image/monitor-2.svg'
+            : comment.device_type === 'tablet'
+                ? 'image/monitor-1.svg'
+                : 'image/monitor.svg';
+        deviceIcon.appendChild(deviceImage);
+
+        const author = document.createElement('span');
+        author.className = 'author';
+        author.textContent = String(comment.author_name ?? '').split('@')[0];
+        details.append(deviceIcon, author);
+
+        if (replyCount > 0) {
+            const replyBadge = document.createElement('span');
+            replyBadge.className = 'reply-badge';
+            replyBadge.textContent = `💬 ${replyCount}`;
+            details.appendChild(replyBadge);
+        }
+
+        const resolveCheckbox = document.createElement('input');
+        resolveCheckbox.type = 'checkbox';
+        resolveCheckbox.className = 'resolve-check';
+        resolveCheckbox.checked = Boolean(comment.is_resolved);
+
+        header.append(details, resolveCheckbox);
+
+        const body = document.createElement('div');
+        body.className = 'comment-body';
+        body.textContent = String(comment.content ?? '');
+
+        item.append(header, body);
         commentsList.appendChild(item);
     });
     
@@ -622,34 +617,53 @@ function renderPins() {
     }
     
     // --- تابع کمکی برای نمایش ریپلای‌ها ---
-    function getRepliesHTML(commentId) {
+    function renderReplies(commentId) {
+        const repliesContainer = popup.querySelector('#repliesContainer');
+        repliesContainer.textContent = '';
+
         const replies = allComments.filter(reply => reply.parent_comment_id === commentId);
         if (replies.length === 0) {
-            return '<div style="color: #888; text-align: center; font-size: 12px; padding: 5px 0;">No replies yet</div>';
+            const emptyMessage = iframeDoc.createElement('div');
+            emptyMessage.style.cssText = 'color: #888; text-align: center; font-size: 12px; padding: 5px 0;';
+            emptyMessage.textContent = 'No replies yet';
+            repliesContainer.appendChild(emptyMessage);
+            return;
         }
-        return replies.map(reply => `
-            <div class="reply-item" style="margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed #eee;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 4px; align-items: center;">
-                    <span style="font-weight: bold; color: #2563eb;">${reply.author_name.split('@')[0]}</span>
-                    <span style="font-size: 11px; color: #666;">${formatDate(reply.created_at)}</span>
-                </div>
-                <div style="line-height: 1.4; white-space: pre-wrap; font-size: 13px; color: #333;">${reply.content}</div>
-            </div>
-        `).join('');
+
+        replies.forEach(reply => {
+            const replyItem = iframeDoc.createElement('div');
+            replyItem.className = 'reply-item';
+            replyItem.style.cssText = 'margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed #eee;';
+
+            const header = iframeDoc.createElement('div');
+            header.style.cssText = 'display: flex; justify-content: space-between; margin-bottom: 4px; align-items: center;';
+
+            const author = iframeDoc.createElement('span');
+            author.style.cssText = 'font-weight: bold; color: #2563eb;';
+            author.textContent = String(reply.author_name ?? '').split('@')[0];
+
+            const date = iframeDoc.createElement('span');
+            date.style.cssText = 'font-size: 11px; color: #666;';
+            date.textContent = formatDate(reply.created_at);
+            header.append(author, date);
+
+            const body = iframeDoc.createElement('div');
+            body.style.cssText = 'line-height: 1.4; white-space: pre-wrap; font-size: 13px; color: #333;';
+            body.textContent = String(reply.content ?? '');
+
+            replyItem.append(header, body);
+            repliesContainer.appendChild(replyItem);
+        });
     }
     
     // --- محتوای داخلی (با ریپلای‌ها) ---
     popup.innerHTML = `
-        <div id="mainCommentText" style="margin-bottom: 8px; line-height: 1.4; white-space: pre-wrap;">${commentData.content}</div>
+        <div id="mainCommentText" style="margin-bottom: 8px; line-height: 1.4; white-space: pre-wrap;"></div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eee; padding-top: 8px;">
             <div style="display: flex; gap: 8px; align-items: center;">
-                ${commentData.author_id === CURRENT_USER_ID ? 
-                    `<button class="btn-popup-edit" tabindex="0" style="background: #e0e0e0; color: #333; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;">Edit</button>` : 
-                    ''}
-                ${commentData.author_id === CURRENT_USER_ID ? 
-                    `<button class="btn-popup-delete" style="background: #dc2626; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;">Delete</button>` : 
-                    ''}
+                <button class="btn-popup-edit" tabindex="0" style="background: #e0e0e0; color: #333; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;">Edit</button>
+                <button class="btn-popup-delete" style="background: #dc2626; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;">Delete</button>
                 <button class="btn-popup-resolve" style="background: #2563eb; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;">Resolve</button>
             </div>
             <button class="btn-popup-close" style="background: none; border: none; color: #666; cursor: pointer; font-size: 16px; font-weight: bold;">×</button>
@@ -668,11 +682,17 @@ function renderPins() {
 
         <!-- بخش ریپلای‌ها (جدید) -->
         <div id="repliesContainer" style="max-height: 150px; overflow-y: auto; margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px;">
-            ${getRepliesHTML(commentData.id)}
         </div>
         
 
     `;
+
+    popup.querySelector('#mainCommentText').textContent = String(commentData.content ?? '');
+    if (commentData.author_id !== CURRENT_USER_ID) {
+        popup.querySelector('.btn-popup-edit').remove();
+        popup.querySelector('.btn-popup-delete').remove();
+    }
+    renderReplies(commentData.id);
     
     // اضافه کردن به body
     iframeDoc.body.appendChild(popup);
@@ -729,8 +749,7 @@ function renderPins() {
                 if (data.success) {
                     replyInput.value = '';
                     loadComments().then(() => {
-                    const repliesContainer = popup.querySelector('#repliesContainer');
-                    repliesContainer.innerHTML = getRepliesHTML(commentData.id);
+                    renderReplies(commentData.id);
                     });
                 } else {
                     alert('Error saving reply: ' + data.message);

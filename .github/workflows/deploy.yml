@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -12,6 +13,153 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql
+          coverage: none
+
+      - name: Validate deployment configuration and database schema
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          REVIEWON_BASE_URL: ${{ secrets.REVIEWON_BASE_URL }}
+          REVIEWON_DB_HOST: ${{ secrets.REVIEWON_DB_HOST }}
+          REVIEWON_DB_PORT: ${{ secrets.REVIEWON_DB_PORT }}
+          REVIEWON_DB_NAME: ${{ secrets.REVIEWON_DB_NAME }}
+          REVIEWON_DB_USER: ${{ secrets.REVIEWON_DB_USER }}
+          REVIEWON_DB_PASSWORD: ${{ secrets.REVIEWON_DB_PASSWORD }}
+          REVIEWON_RESEND_API_KEY: ${{ secrets.REVIEWON_RESEND_API_KEY }}
+          REVIEWON_RESEND_FROM_EMAIL: ${{ secrets.REVIEWON_RESEND_FROM_EMAIL }}
+          REVIEWON_RESEND_FROM_NAME: ${{ secrets.REVIEWON_RESEND_FROM_NAME }}
+          REVIEWON_SMTP_HOST: ${{ secrets.REVIEWON_SMTP_HOST }}
+          REVIEWON_SMTP_PORT: ${{ secrets.REVIEWON_SMTP_PORT }}
+          REVIEWON_SMTP_USER: ${{ secrets.REVIEWON_SMTP_USER }}
+          REVIEWON_SMTP_PASSWORD: ${{ secrets.REVIEWON_SMTP_PASSWORD }}
+          REVIEWON_SMTP_FROM_EMAIL: ${{ secrets.REVIEWON_SMTP_FROM_EMAIL }}
+          REVIEWON_SMTP_FROM_NAME: ${{ secrets.REVIEWON_SMTP_FROM_NAME }}
+        run: |
+          php <<'PHP'
+          <?php
+          function required_environment_value(string $name): string
+          {
+              $value = getenv($name);
+              if ($value === false || $value === '') {
+                  fwrite(STDERR, "A required deployment setting is missing: {$name}\n");
+                  exit(1);
+              }
+              return $value;
+          }
+
+          foreach (['FTP_HOST', 'FTP_USERNAME', 'FTP_PASSWORD'] as $name) {
+              required_environment_value($name);
+          }
+
+          $baseUrl = required_environment_value('REVIEWON_BASE_URL');
+          $baseUrlParts = parse_url($baseUrl);
+          if (
+              !filter_var($baseUrl, FILTER_VALIDATE_URL) ||
+              !$baseUrlParts ||
+              !in_array(strtolower($baseUrlParts['scheme'] ?? ''), ['http', 'https'], true) ||
+              empty($baseUrlParts['host']) ||
+              isset($baseUrlParts['user']) ||
+              isset($baseUrlParts['pass']) ||
+              isset($baseUrlParts['query']) ||
+              isset($baseUrlParts['fragment'])
+          ) {
+              fwrite(STDERR, "REVIEWON_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment.\n");
+              exit(1);
+          }
+
+          $database = [
+              'host' => required_environment_value('REVIEWON_DB_HOST'),
+              'port' => filter_var(required_environment_value('REVIEWON_DB_PORT'), FILTER_VALIDATE_INT),
+              'database' => required_environment_value('REVIEWON_DB_NAME'),
+              'username' => required_environment_value('REVIEWON_DB_USER'),
+              'password' => required_environment_value('REVIEWON_DB_PASSWORD'),
+          ];
+          if ($database['port'] === false || $database['port'] < 1 || $database['port'] > 65535) {
+              fwrite(STDERR, "REVIEWON_DB_PORT must be a valid TCP port.\n");
+              exit(1);
+          }
+
+          $resendKey = getenv('REVIEWON_RESEND_API_KEY') ?: '';
+          $resendFrom = getenv('REVIEWON_RESEND_FROM_EMAIL') ?: '';
+          $smtpHost = getenv('REVIEWON_SMTP_HOST') ?: '';
+          $smtpUser = getenv('REVIEWON_SMTP_USER') ?: '';
+          $smtpPassword = getenv('REVIEWON_SMTP_PASSWORD') ?: '';
+          $hasResend = $resendKey !== '' && $resendFrom !== '';
+          $hasSmtp = $smtpHost !== '' && $smtpUser !== '' && $smtpPassword !== '';
+          if (!$hasResend && !$hasSmtp) {
+              fwrite(STDERR, "Configure a complete Resend sender or complete SMTP credentials before deployment.\n");
+              exit(1);
+          }
+
+          try {
+              $pdo = new PDO(
+                  "mysql:host={$database['host']};port={$database['port']};dbname={$database['database']};charset=utf8mb4",
+                  $database['username'],
+                  $database['password'],
+                  [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+              );
+              $requiredColumns = [
+                  'users' => ['name'],
+                  'comments' => ['offset_x', 'offset_y', 'parent_comment_id'],
+              ];
+              foreach ($requiredColumns as $table => $columns) {
+                  foreach ($columns as $column) {
+                      $stmt = $pdo->prepare(
+                          'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+                      );
+                      $stmt->execute([$table, $column]);
+                      if ((int)$stmt->fetchColumn() !== 1) {
+                          fwrite(STDERR, "The database schema is outdated. Apply migrations/001_add_application_columns.sql first.\n");
+                          exit(1);
+                      }
+                  }
+              }
+          } catch (Throwable $error) {
+              fwrite(STDERR, "Database connection or schema validation failed; deployment was stopped.\n");
+              exit(1);
+          }
+
+          $writeConfig = static function (string $path, string $contents): void {
+              if (file_put_contents($path, $contents, LOCK_EX) === false) {
+                  fwrite(STDERR, "Could not create runtime configuration.\n");
+                  exit(1);
+              }
+          };
+
+          $writeConfig(
+              'config/db.local.php',
+              "<?php\nreturn " . var_export($database, true) . ";\n"
+          );
+          $writeConfig(
+              'config/app.local.php',
+              "<?php\nreturn " . var_export(['base_url' => $baseUrl], true) . ";\n"
+          );
+
+          $mailConfig = [
+              'RESEND_API_KEY' => $resendKey,
+              'RESEND_FROM_EMAIL' => $resendFrom,
+              'RESEND_FROM_NAME' => getenv('REVIEWON_RESEND_FROM_NAME') ?: 'Reviewon',
+              'SMTP_HOST' => $smtpHost,
+              'SMTP_PORT' => (int)(getenv('REVIEWON_SMTP_PORT') ?: 587),
+              'SMTP_USER' => $smtpUser,
+              'SMTP_PASS' => $smtpPassword,
+              'SMTP_FROM_EMAIL' => getenv('REVIEWON_SMTP_FROM_EMAIL') ?: $smtpUser,
+              'SMTP_FROM_NAME' => getenv('REVIEWON_SMTP_FROM_NAME') ?: 'Reviewon',
+          ];
+          $mailDefinitions = '';
+          foreach ($mailConfig as $constant => $value) {
+              $mailDefinitions .= 'define(' . var_export($constant, true) . ', ' . var_export($value, true) . ");\n";
+          }
+          $writeConfig('config/mail.local.php', "<?php\n{$mailDefinitions}");
+          PHP
+
       - name: Deploy to FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -19,4 +167,4 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           server-dir: /htdocs/
-          dangerous-clean-slate: true
+          dangerous-clean-slate: false

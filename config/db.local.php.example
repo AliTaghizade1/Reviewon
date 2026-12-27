@@ -1,0 +1,11 @@
+<?php
+// Copy to config/db.local.php for local development.
+// Alternatively, set REVIEWON_DB_HOST, REVIEWON_DB_PORT, REVIEWON_DB_NAME,
+// REVIEWON_DB_USER, and REVIEWON_DB_PASSWORD in the runtime environment.
+return [
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'database' => 'reviewon',
+    'username' => 'reviewon_user',
+    'password' => 'replace-with-a-local-password',
+];

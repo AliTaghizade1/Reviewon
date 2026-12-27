@@ -1,65 +1,43 @@
 <?php
 session_start();
 require 'config/db.php';
+require_once __DIR__ . '/includes/functions.php';
 
 header('Content-Type: application/json');
 
-$response = ['success' => false, 'message' => '', 'debug' => []];
-
-try {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
-        
-        $commentId = $_POST['commentId'] ?? '';
-        $isResolved = $_POST['isResolved'] ?? '0'; // مقدار دریافتی
-        
-        // تبدیل به عدد صحیح برای اطمینان
-        $intValue = (int)$isResolved;
-
-        $response['debug']['input_raw'] = $isResolved;
-        $response['debug']['input_int'] = $intValue;
-
-        if ($commentId) {
-            // 1. بررسی وضعیت فعلی قبل از آپدیت
-            $stmtCheck = $pdo->prepare("SELECT is_resolved FROM comments WHERE id = ?");
-            $stmtCheck->execute([$commentId]);
-            $currentStatus = $stmtCheck->fetchColumn();
-            $response['debug']['status_before'] = $currentStatus;
-
-            // 2. اجرای آپدیت
-            $sql = "UPDATE comments SET is_resolved = ? WHERE id = ?";
-            $stmt = $pdo->prepare($sql);
-            
-            // لاگ کردن کوئری برای بررسی
-            $response['debug']['query'] = str_replace(['?', '?'], [$intValue, $commentId], $sql);
-            
-            $result = $stmt->execute([$intValue, $commentId]);
-
-            if ($result) {
-                // 3. بررسی وضعیت بعد از آپدیت
-                $stmtCheck->execute([$commentId]); // اجرای مجدد برای گرفتن وضعیت جدید
-                $newStatus = $stmtCheck->fetchColumn();
-                $response['debug']['status_after'] = $newStatus;
-                $response['debug']['rows_affected'] = $stmt->rowCount();
-
-                if ($stmt->rowCount() > 0) {
-                    $response['success'] = true;
-                    $response['message'] = 'Updated';
-                } else {
-                    // اگر rowCount صفر بود، یعنی مقدار جدید با مقدار قدیمی یکی بوده یا آپدیت نشده
-                    $response['message'] = 'No changes made (Row count 0)';
-                    $response['debug']['warning'] = 'Database did not update the row.';
-                }
-            } else {
-                $response['message'] = 'Execute failed';
-                $response['debug']['error_info'] = $stmt->errorInfo();
-            }
-        } else {
-            $response['message'] = 'Missing ID';
-        }
-    }
-} catch (Exception $e) {
-    $response['message'] = $e->getMessage();
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_SESSION['user_id'])) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+    exit;
 }
 
-echo json_encode($response);
-?>
+$commentId = $_POST['commentId'] ?? '';
+$isResolved = $_POST['isResolved'] ?? null;
+
+if (!is_string($commentId) || $commentId === '' || !in_array($isResolved, ['0', '1', 0, 1], true)) {
+    http_response_code(400);
+    echo json_encode(['success' => false, 'message' => 'Invalid request']);
+    exit;
+}
+
+try {
+    if (!user_can_access_comment(
+        $pdo,
+        $commentId,
+        (string)$_SESSION['user_id'],
+        (string)($_SESSION['email'] ?? '')
+    )) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Forbidden']);
+        exit;
+    }
+
+    $stmt = $pdo->prepare('UPDATE comments SET is_resolved = ? WHERE id = ?');
+    $stmt->execute([(int)$isResolved, $commentId]);
+
+    echo json_encode(['success' => true, 'message' => 'Updated']);
+} catch (PDOException $e) {
+    error_log('toggle_comment: ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'Could not update comment.']);
+}

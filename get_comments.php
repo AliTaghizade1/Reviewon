@@ -1,6 +1,7 @@
 <?php
 session_start();
 require 'config/db.php';
+require_once __DIR__ . '/includes/functions.php';
 // اضافه کردن هدرهای جلوگیری از کش
 header('Content-Type: application/json');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
@@ -11,7 +12,13 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 $siteId = $_GET['siteId'] ?? null;
-if ($siteId) {
+if (is_string($siteId) && $siteId !== '') {
+    if (!user_can_access_site($pdo, $siteId, (string)$_SESSION['user_id'], (string)($_SESSION['email'] ?? ''))) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Forbidden']);
+        exit;
+    }
+
     // اضافه کردن ORDER BY برای مرتب‌سازی جدیدترین‌ها
 $stmt = $pdo->prepare("
     SELECT 
@@ -37,6 +44,7 @@ $stmt = $pdo->prepare("
     
     echo json_encode(['success' => true, 'data' => $comments]);
 } else {
+    http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'No Site ID']);
 }
 ?>

@@ -1,25 +1,18 @@
 <?php
+require_once __DIR__ . '/config/app.php';
+
 function proxy_endpoint(): string
 {
-    $scheme = 'http';
-    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
-        $scheme = strtolower(explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO'])[0]) === 'https' ? 'https' : 'http';
-    } elseif (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
-        $scheme = 'https';
-    }
-
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    $script = $_SERVER['SCRIPT_NAME'] ?? '/proxy.php';
-
-    return $scheme . '://' . $host . $script;
+    return rtrim(app_base_url(), '/') . '/proxy.php';
 }
 
 function proxy_error_page(string $message): void
 {
     http_response_code(502);
-echo '<!DOCTYPE html><html><head><meta charset="UTF-8">'
-    . '<link rel="stylesheet" href="/Reviewon/css/style.css">'
-    . '</head><body>';
+    $stylesheet = htmlspecialchars(app_base_url() . '/css/style.css', ENT_QUOTES, 'UTF-8');
+    echo '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+        . '<link rel="stylesheet" href="' . $stylesheet . '">'
+        . '</head><body>';
 
     echo '<h2>Could not load this website</h2>';
     echo '<p>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>';
@@ -285,6 +278,8 @@ if (
     !filter_var($url, FILTER_VALIDATE_URL) ||
     empty($parts['scheme']) ||
     empty($parts['host']) ||
+    isset($parts['user']) ||
+    isset($parts['pass']) ||
     !in_array(strtolower($parts['scheme']), ['http', 'https'], true)
 ) {
     proxy_error_page('Invalid URL.');
@@ -298,8 +293,10 @@ curl_setopt_array($ch, [
     CURLOPT_MAXREDIRS => 5,
     CURLOPT_CONNECTTIMEOUT => 10,
     CURLOPT_TIMEOUT => 30,
-    CURLOPT_SSL_VERIFYPEER => false,
-    CURLOPT_SSL_VERIFYHOST => 0,
+    CURLOPT_SSL_VERIFYPEER => true,
+    CURLOPT_SSL_VERIFYHOST => 2,
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+    CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
     CURLOPT_ENCODING => '',
     CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; ReviewonProxy/1.0)',
 ]);
