@@ -392,7 +392,10 @@ $scriptInject = <<<JS
     document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('a[href]').forEach(function(link) {
             const href = link.getAttribute('href');
-            if (!shouldSkipUrl(href)) {
+            if (href && href.startsWith('#')) {
+                link.setAttribute('href', proxyEndpoint + window.location.search + href);
+                link.removeAttribute('target');
+            } else if (!shouldSkipUrl(href)) {
                 link.setAttribute('href', proxyUrl(href));
                 link.removeAttribute('target');
             }
@@ -420,9 +423,11 @@ $scriptInject = <<<JS
         }
 
         const href = link.getAttribute('href');
-        if (shouldSkipUrl(href)) return;
+        if (!href || (!href.startsWith('#') && shouldSkipUrl(href))) return;
 
-        const destination = proxyUrl(href);
+        const destination = href.startsWith('#')
+            ? proxyEndpoint + window.location.search + href
+            : proxyUrl(href);
         if (destination === href) return;
 
         event.preventDefault();
