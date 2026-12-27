@@ -92,8 +92,10 @@ jobs:
           $smtpPassword = getenv('REVIEWON_SMTP_PASSWORD') ?: '';
           $hasResend = $resendKey !== '' && $resendFrom !== '';
           $hasSmtp = $smtpHost !== '' && $smtpUser !== '' && $smtpPassword !== '';
-          if (!$hasResend && !$hasSmtp) {
-              file_put_contents('php://stderr', "Configure a complete Resend sender or complete SMTP credentials before deployment.\n");
+          $hasPartialResend = ($resendKey !== '' || $resendFrom !== '') && !$hasResend;
+          $hasPartialSmtp = ($smtpHost !== '' || $smtpUser !== '' || $smtpPassword !== '') && !$hasSmtp;
+          if (($hasPartialResend || $hasPartialSmtp) && !$hasResend && !$hasSmtp) {
+              file_put_contents('php://stderr', "Configure a complete email service, or leave email settings empty for now.\n");
               exit(1);
           }
 
