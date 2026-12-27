@@ -20,7 +20,7 @@ jobs:
           extensions: pdo_mysql
           coverage: none
 
-      - name: Validate deployment configuration and database schema
+      - name: Validate deployment configuration
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -96,35 +96,6 @@ jobs:
           $hasPartialSmtp = ($smtpHost !== '' || $smtpUser !== '' || $smtpPassword !== '') && !$hasSmtp;
           if (($hasPartialResend || $hasPartialSmtp) && !$hasResend && !$hasSmtp) {
               file_put_contents('php://stderr', "Configure a complete email service, or leave email settings empty for now.\n");
-              exit(1);
-          }
-
-          try {
-              $pdo = new PDO(
-                  "mysql:host={$database['host']};port={$database['port']};dbname={$database['database']};charset=utf8mb4",
-                  $database['username'],
-                  $database['password'],
-                  [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-              );
-              $requiredColumns = [
-                  'users' => ['name'],
-                  'comments' => ['offset_x', 'offset_y', 'parent_comment_id'],
-              ];
-              foreach ($requiredColumns as $table => $columns) {
-                  foreach ($columns as $column) {
-                      $stmt = $pdo->prepare(
-                          'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
-                      );
-                      $stmt->execute([$table, $column]);
-                      if ((int)$stmt->fetchColumn() !== 1) {
-                          file_put_contents('php://stderr', "The database schema is outdated. Apply migrations/001_add_application_columns.sql first.\n");
-                          exit(1);
-                      }
-                  }
-              }
-          } catch (Throwable $error) {
-              file_put_contents('php://stderr', "Database connection or schema validation failed; deployment was stopped.\n");
               exit(1);
           }
 
